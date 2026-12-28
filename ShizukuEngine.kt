@@ -137,24 +137,22 @@ object ShizukuEngine {
         )
 
         if (launchDisplayLink) {
-            // 1. Trae al frente nuestra propia app DisplayLink Pro 16:9 primero
-            executeShell("am start -n com.mike.displaylinkbridge/.MainActivity")
-
-            // 2. Abre DisplayLink Presenter vía Shizuku (bypass de fondo Android 16)
-            val startRes = executeShell("am start -n com.displaylink.presenter/com.displaylink.presenter.MainActivity || monkey -p com.displaylink.presenter -c android.intent.category.LAUNCHER 1")
+            // Esta función solo la llama MainActivity (el puente).
+            // Primero abre DisplayLink Presenter y luego dispara AutoClickerEngine.
+            val startRes = executeShell("monkey -p com.displaylink.presenter -c android.intent.category.LAUNCHER 1")
             if (startRes.first) {
-                onLog("DisplayLink Presenter abierto vía Shizuku.")
+                onLog("DisplayLink Presenter abierto por el puente. Iniciando AutoClicker...")
                 if (autoClickFullScreen) {
                     AutoClickerEngine.runBlindAutoConnectSequence(onLog)
                 }
             } else {
-                onLog("Fallback startActivity: ${startRes.second}")
                 try {
                     val launchIntent: Intent? =
                         context.packageManager.getLaunchIntentForPackage("com.displaylink.presenter")
                     if (launchIntent != null) {
                         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(launchIntent)
+                        onLog("DisplayLink Presenter abierto (fallback). Iniciando AutoClicker...")
                         if (autoClickFullScreen) {
                             AutoClickerEngine.runBlindAutoConnectSequence(onLog)
                         }

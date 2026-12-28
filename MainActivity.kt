@@ -1,6 +1,7 @@
 package com.mike.displaylinkbridge
 
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -33,6 +34,7 @@ import java.util.*
 class MainActivity : ComponentActivity() {
 
     private val shizukuGrantedState = mutableStateOf(false)
+    private val triggerCounter = mutableStateOf(0)
 
     private val permissionListener = Shizuku.OnRequestPermissionResultListener { _, grantResult ->
         shizukuGrantedState.value = grantResult == PackageManager.PERMISSION_GRANTED
@@ -46,17 +48,29 @@ class MainActivity : ComponentActivity() {
         Shizuku.addRequestPermissionResultListener(permissionListener)
         checkShizukuStatus()
 
-        // Inicia el servicio vigilante en segundo plano en cuanto se abre la app
         val prefs = getSharedPreferences("dl_bridge_prefs", Context.MODE_PRIVATE)
         if (prefs.getBoolean("auto_trigger_usb", true)) {
             UsbWatchService.start(this)
         }
 
+        if (intent?.getBooleanExtra("auto_from_watch", false) == true) {
+            triggerCounter.value += 1
+        }
+
         setContent {
             DisplayLinkBridgeApp(
                 shizukuReady = shizukuGrantedState.value,
+                watchTrigger = triggerCounter.value,
                 onRequestShizuku = { requestShizukuPermission() }
             )
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra("auto_from_watch", false)) {
+            triggerCounter.value += 1
         }
     }
 
@@ -95,6 +109,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun DisplayLinkBridgeApp(
     shizukuReady: Boolean,
+    watchTrigger: Int,
     onRequestShizuku: () -> Unit
 ) {
     val context = LocalContext.current
@@ -119,7 +134,7 @@ fun DisplayLinkBridgeApp(
     var autoTriggerUsb by remember { mutableStateOf(prefs.getBoolean("auto_trigger_usb", true)) }
     var autoClickFs by remember { mutableStateOf(prefs.getBoolean("auto_click_fs", true)) }
     var hubConnected by remember { mutableStateOf(ShizukuEngine.isDisplayLinkHubConnected(context)) }
-    var autoDispatched by remember { mutableStateOf(false) }
+    var lastHandledTrigger by remember { mutableStateOf(-1) }
 
     var expandProfiles by remember { mutableStateOf(true) }
     var expandPeripherals by remember { mutableStateOf(true) }
@@ -135,7 +150,9 @@ fun DisplayLinkBridgeApp(
     val currentProfile = ShizukuEngine.profiles.find { it.id == selectedProfileId }
         ?: ShizukuEngine.profiles.first()
 
-    LaunchedEffect(shizukuReady, autoTriggerUsb, autoClickFs) {
+    // Disparo centralizado en MainActivity (el puente):
+    // Se ejecuta cuando el vigilante abre MainActivity o si ya hay un hub conectado al abrir.
+    LaunchedEffect(shizukuReady, watchTrigger, autoTriggerUsb, autoClickFs) {
         hubConnected = ShizukuEngine.isDisplayLinkHubConnected(context)
         if (autoTriggerUsb) {
             UsbWatchService.start(context)
@@ -143,10 +160,9 @@ fun DisplayLinkBridgeApp(
             UsbWatchService.stop(context)
         }
         if (shizukuReady) {
-            appendLog("Servicio vigilante activo (ignora cargador puro, detecta solo VID 0x17E9).")
-            if (hubConnected && autoTriggerUsb && !autoDispatched) {
-                autoDispatched = true
-                appendLog("Hub DisplayLink detectado al abrir. Ejecutando secuencia automática...")
+            if (hubConnected && autoTriggerUsb && lastHandledTrigger != watchTrigger) {
+                lastHandledTrigger = watchTrigger
+                appendLog("Puente activo: Hub DisplayLink detectado. Ejecutando automatización completa...")
                 ShizukuEngine.activateMonitorMode(
                     context = context,
                     profile = currentProfile,
@@ -157,8 +173,10 @@ fun DisplayLinkBridgeApp(
                     autoClickFullScreen = autoClickFs,
                     onLog = { appendLog(it) }
                 )
+            } else if (logs.isEmpty()) {
+                appendLog("Vigilante activo (ignora cargador puro, detecta solo VID 0x17E9).")
             }
-        } else {
+        } else if (logs.isEmpty()) {
             appendLog("Esperando autorización de Shizuku...")
         }
     }
@@ -211,7 +229,7 @@ fun DisplayLinkBridgeApp(
                                     fontSize = 17.sp
                                 )
                                 Text(
-                                    "Vigilante USB Activo 24/7",
+                                    "Puente Automático + Vigilante USB",
                                     color = cyan,
                                     fontSize = 12.sp
                                 )
@@ -250,7 +268,7 @@ fun DisplayLinkBridgeApp(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                if (shizukuReady) "Shizuku Conectado • Vigilante Activo"
+                                if (shizukuReady) "Shizuku Conectado • Puente Activo"
                                 else "Shizuku Requiere Permiso",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
@@ -315,7 +333,7 @@ fun DisplayLinkBridgeApp(
 
                             OutlinedButton(
                                 onClick = {
-                                    autoDispatched = false
+                                    lastHandledTrigger = -1
                                     ShizukuEngine.restoreTabletDefaults { appendLog(it) }
                                 },
                                 modifier = Modifier.weight(1f),

@@ -79,30 +79,25 @@ class UsbWatchService : Service() {
         val autoTrigger = prefs.getBoolean("auto_trigger_usb", true)
         if (!autoTrigger) return
 
-        // Verifica EXCLUSIVAMENTE el chip DisplayLink (VID 0x17E9 / 6121).
+        // Detecta EXCLUSIVAMENTE el chip DisplayLink (VID 0x17E9 / 6121).
+        // Un cargador eléctrico puro NO aparece aquí y se ignora por completo.
         val isHubConnected = ShizukuEngine.isDisplayLinkHubConnected(this)
 
         if (isHubConnected && !wasHubConnected) {
             wasHubConnected = true
-            updateNotification("Hub DisplayLink detectado. Activando 16:9...")
+            updateNotification("Hub DisplayLink detectado. Abriendo DisplayLink Pro 16:9...")
+            // El vigilante NUNCA abre la app oficial DisplayLink directamente.
+            // Únicamente abre NUESTRA app (el puente) vía Shizuku, y ella hace toda la automatización.
             if (ShizukuEngine.isShizukuReady()) {
-                val profileId = prefs.getString("selected_profile", "1080") ?: "1080"
-                val profile = ShizukuEngine.profiles.find { it.id == profileId }
-                    ?: ShizukuEngine.profiles.first()
-                val lockRot = prefs.getBoolean("lock_rot", true)
-                val usbStay = prefs.getBoolean("usb_stay", true)
-                val hideIme = prefs.getBoolean("hide_ime", true)
-                val autoClick = prefs.getBoolean("auto_click_fs", true)
-
-                ShizukuEngine.activateMonitorMode(
-                    context = this,
-                    profile = profile,
-                    lockHorizontal = lockRot,
-                    keepUsbAwake = usbStay,
-                    hideVirtualKeyboard = hideIme,
-                    launchDisplayLink = true,
-                    autoClickFullScreen = autoClick
-                ) { _ -> }
+                ShizukuEngine.executeShell(
+                    "am start -n com.mike.displaylinkbridge/.MainActivity --ez auto_from_watch true"
+                )
+            } else {
+                val openSelf = Intent(this, MainActivity::class.java).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                    putExtra("auto_from_watch", true)
+                }
+                startActivity(openSelf)
             }
         } else if (!isHubConnected && wasHubConnected) {
             wasHubConnected = false
