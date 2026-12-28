@@ -53,7 +53,6 @@ object AutoClickerEngine {
                 repeat(4) {
                     val xml = dumpUiXml()
                     if (xml.isNotEmpty()) {
-                        // Si hay selector desplegable "Una sola app" / "Single app", lo abre
                         tapIfPresent(xml, listOf("Una sola app", "A single app", "Single app"))?.let {
                             onLog("Abriendo selector de modo de pantalla ('$it')...")
                             Thread.sleep(600)
@@ -64,14 +63,12 @@ object AutoClickerEngine {
                             }
                         }
 
-                        // Intenta seleccionar "Pantalla completa" si está visible
                         val xmlNow = dumpUiXml()
                         tapIfPresent(xmlNow, fullScreenTargets)?.let { fs ->
                             onLog("Seleccionado '$fs'.")
                             Thread.sleep(500)
                         }
 
-                        // Intenta pulsar confirmar ("Iniciar ahora" / "Start now" / "Compartir pantalla")
                         val xmlConfirm = dumpUiXml()
                         tapIfPresent(xmlConfirm, confirmTargets)?.let { btn ->
                             onLog("Confirmado '$btn'. Transmitiendo en 16:9 a ciegas.")
@@ -101,10 +98,10 @@ object AutoClickerEngine {
     }
 
     private fun tapIfPresent(xml: String, targets: List<String>): String? {
-        val nodeRegex = Regex("<node[^>]*>")
-        val boundsRegex = Regex("bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"")
-        val textRegex = Regex("text="([^"]*)"")
-        val descRegex = Regex("content-desc="([^"]*)"")
+        val nodeRegex = Regex("""<node[^>]*>""")
+        val boundsRegex = Regex("""bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"""")
+        val textRegex = Regex("""text="([^"]*)"""")
+        val descRegex = Regex("""content-desc="([^"]*)"""")
 
         for (match in nodeRegex.findAll(xml)) {
             val node = match.value
