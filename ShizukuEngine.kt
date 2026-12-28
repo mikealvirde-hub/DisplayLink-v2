@@ -3,6 +3,7 @@ package com.mike.displaylinkbridge
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.usb.UsbManager
 import rikka.shizuku.Shizuku
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -16,6 +17,8 @@ data class ResolutionProfile(
 )
 
 object ShizukuEngine {
+
+    const val DISPLAYLINK_VENDOR_ID = 6121
 
     val profiles = listOf(
         ResolutionProfile(
@@ -46,6 +49,15 @@ object ShizukuEngine {
             Shizuku.pingBinder() &&
                 Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
         } catch (e: Exception) {
+            false
+        }
+    }
+
+    fun isDisplayLinkHubConnected(context: Context): Boolean {
+        return try {
+            val usbManager = context.getSystemService(Context.USB_SERVICE) as UsbManager
+            usbManager.deviceList.values.any { it.vendorId == DISPLAYLINK_VENDOR_ID }
+        } catch (_: Exception) {
             false
         }
     }

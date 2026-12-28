@@ -112,7 +112,8 @@ fun DisplayLinkBridgeApp(
     var hideIme by remember { mutableStateOf(prefs.getBoolean("hide_ime", true)) }
     var autoTriggerUsb by remember { mutableStateOf(prefs.getBoolean("auto_trigger_usb", true)) }
     var autoClickFs by remember { mutableStateOf(prefs.getBoolean("auto_click_fs", true)) }
-    var modeActive by remember { mutableStateOf(false) }
+    var hubConnected by remember { mutableStateOf(ShizukuEngine.isDisplayLinkHubConnected(context)) }
+    var autoDispatched by remember { mutableStateOf(false) }
 
     var expandProfiles by remember { mutableStateOf(true) }
     var expandPeripherals by remember { mutableStateOf(true) }
@@ -125,16 +126,32 @@ fun DisplayLinkBridgeApp(
         logs.add("[$time] $msg")
     }
 
-    LaunchedEffect(shizukuReady) {
+    val currentProfile = ShizukuEngine.profiles.find { it.id == selectedProfileId }
+        ?: ShizukuEngine.profiles.first()
+
+    // Disparo 100% automático si el Hub ya está enchufado y Shizuku está listo
+    LaunchedEffect(shizukuReady, autoTriggerUsb, autoClickFs) {
+        hubConnected = ShizukuEngine.isDisplayLinkHubConnected(context)
         if (shizukuReady) {
-            appendLog("Shizuku autorizado. Animaciones verificadas en 0.0x.")
+            appendLog("Shizuku activo. Modo autónomo en espera de hub USB.")
+            if (hubConnected && autoTriggerUsb && !autoDispatched) {
+                autoDispatched = true
+                appendLog("Hub DisplayLink detectado al abrir. Ejecutando secuencia automática...")
+                ShizukuEngine.activateMonitorMode(
+                    context = context,
+                    profile = currentProfile,
+                    lockHorizontal = lockRot,
+                    keepUsbAwake = usbStay,
+                    hideVirtualKeyboard = hideIme,
+                    launchDisplayLink = true,
+                    autoClickFullScreen = autoClickFs,
+                    onLog = { appendLog(it) }
+                )
+            }
         } else {
             appendLog("Esperando autorización de Shizuku...")
         }
     }
-
-    val currentProfile = ShizukuEngine.profiles.find { it.id == selectedProfileId }
-        ?: ShizukuEngine.profiles.first()
 
     Surface(
         modifier = Modifier.fillMaxSize(),
@@ -184,7 +201,7 @@ fun DisplayLinkBridgeApp(
                                     fontSize = 17.sp
                                 )
                                 Text(
-                                    "v2.0 Auto-Detect & Pantalla Completa",
+                                    "Modo Automático por Shizuku",
                                     color = cyan,
                                     fontSize = 12.sp
                                 )
@@ -230,8 +247,12 @@ fun DisplayLinkBridgeApp(
                                 fontSize = 14.sp
                             )
                             Text(
-                                if (shizukuReady) "Auto-DETECCIÓN y Pantalla Completa activos"
-                                else "Abre Shizuku e inicia el servicio antes de autorizar",
+                                if (shizukuReady) {
+                                    if (hubConnected) "Hub DisplayLink detectado (en proceso automático)"
+                                    else "Esperando conexión física del hub DisplayLink..."
+                                } else {
+                                    "Abre Shizuku e inicia el servicio antes de autorizar"
+                                },
                                 color = Color(0xFF94A3B8),
                                 fontSize = 12.sp
                             )
@@ -251,60 +272,20 @@ fun DisplayLinkBridgeApp(
 
             item {
                 Card(
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = bgCard),
-                    border = BorderStroke(1.dp, purple)
+                    border = BorderStroke(1.dp, borderSubtle)
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            "Modo Monitor 24\" Automático (Sin tocar pantalla)",
+                            "Acciones de emergencia (sin botón de activación)",
                             color = Color.White,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 15.sp
+                            fontSize = 13.sp
                         )
-                        Text(
-                            "1° Fija horizontal 16:9 (${currentProfile.size}) → 2° Abre DisplayLink → 3° Pulsa DETECT DEVICES → 4° Acepta Pantalla completa.",
-                            color = Color(0xFF94A3B8),
-                            fontSize = 12.sp
-                        )
-
-                        Button(
-                            onClick = {
-                                if (!modeActive) {
-                                    modeActive = true
-                                    ShizukuEngine.activateMonitorMode(
-                                        context = context,
-                                        profile = currentProfile,
-                                        lockHorizontal = lockRot,
-                                        keepUsbAwake = usbStay,
-                                        hideVirtualKeyboard = hideIme,
-                                        launchDisplayLink = true,
-                                        autoClickFullScreen = autoClickFs,
-                                        onLog = { appendLog(it) }
-                                    )
-                                } else {
-                                    modeActive = false
-                                    ShizukuEngine.restoreTabletDefaults { appendLog(it) }
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = if (modeActive) Color(0xFF2B9348) else purple
-                            )
-                        ) {
-                            Text(
-                                if (modeActive) "■ Detener y Restaurar Tablet 16:10"
-                                else "▶ Activar 16:9 + Auto-Conectar",
-                                color = Color.White,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(vertical = 4.dp)
-                            )
-                        }
-
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
@@ -324,14 +305,14 @@ fun DisplayLinkBridgeApp(
 
                             OutlinedButton(
                                 onClick = {
-                                    modeActive = false
+                                    autoDispatched = false
                                     ShizukuEngine.restoreTabletDefaults { appendLog(it) }
                                 },
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(14.dp),
                                 border = BorderStroke(1.dp, redSoft)
                             ) {
-                                Text("↺ Restaurar Todo", color = redSoft, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text("↺ Restaurar 16:10", color = redSoft, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -356,19 +337,7 @@ fun DisplayLinkBridgeApp(
                                     .clickable {
                                         selectedProfileId = prof.id
                                         prefs.edit().putString("selected_profile", prof.id).apply()
-                                        appendLog("Perfil seleccionado: ${prof.title} (${prof.size})")
-                                        if (modeActive) {
-                                            ShizukuEngine.activateMonitorMode(
-                                                context = context,
-                                                profile = prof,
-                                                lockHorizontal = lockRot,
-                                                keepUsbAwake = usbStay,
-                                                hideVirtualKeyboard = hideIme,
-                                                launchDisplayLink = false,
-                                                autoClickFullScreen = false,
-                                                onLog = { appendLog(it) }
-                                            )
-                                        }
+                                        appendLog("Perfil fijado para próxima conexión: ${prof.title} (${prof.size})")
                                     },
                                 shape = RoundedCornerShape(14.dp),
                                 colors = CardDefaults.cardColors(
@@ -395,7 +364,7 @@ fun DisplayLinkBridgeApp(
 
             item {
                 CollapsibleCard(
-                    title = "⌨️ Periféricos USB & Automatización a Ciegas",
+                    title = "⌨️ Automatización a Ciegas & Periféricos",
                     expanded = expandPeripherals,
                     onToggle = { expandPeripherals = !expandPeripherals },
                     bgCard = bgCard,

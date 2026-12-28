@@ -4,6 +4,9 @@ import kotlin.concurrent.thread
 
 object AutoClickerEngine {
 
+    @Volatile
+    private var isRunning = false
+
     private val detectTargets = listOf(
         "DETECT DEVICES",
         "Detect devices",
@@ -12,11 +15,19 @@ object AutoClickerEngine {
         "Search"
     )
 
+    private val singleAppDropdownTargets = listOf(
+        "Una sola app",
+        "Compartir una app",
+        "A single app",
+        "Single app"
+    )
+
     private val fullScreenTargets = listOf(
         "Pantalla completa",
         "Entire screen",
         "Full screen",
         "Share entire screen",
+        "Compartir toda la pantalla",
         "Compartir pantalla completa"
     )
 
@@ -32,55 +43,88 @@ object AutoClickerEngine {
     )
 
     fun runBlindAutoConnectSequence(onLog: (String) -> Unit) {
+        if (isRunning) {
+            onLog("Auto-conexión ya en ejecución, esperando...")
+            return
+        }
+        isRunning = true
+
         thread(start = true, name = "DLAutoConnect") {
             try {
-                // Pre-autoriza PROJECT_MEDIA si Android lo permite
+                // Pre-autoriza PROJECT_MEDIA en DisplayLink para acelerar el permiso
                 ShizukuEngine.executeShell("appops set com.displaylink.presenter PROJECT_MEDIA allow")
-                onLog("Auto-conexión iniciada: esperando ventana de DisplayLink Presenter...")
+                onLog("Buscando interfaz de DisplayLink Presenter...")
 
-                Thread.sleep(1600)
+                // Esperamos hasta que la ventana termine de abrir
+                Thread.sleep(1500)
 
-                // Paso 1: Buscar y pulsar DETECT DEVICES
-                val clickedDetect = dumpAndTapAny(detectTargets)
-                if (clickedDetect != null) {
-                    onLog("Botón '$clickedDetect' pulsado automáticamente.")
-                    Thread.sleep(1800)
-                } else {
-                    onLog("No apareció 'DETECT DEVICES' o ya detectó el dispositivo.")
-                }
-
-                // Paso 2: Si aparece selector de Android 14/15 ("Una app" vs "Pantalla completa")
-                repeat(4) {
+                // Paso 1: Forzar clic en DETECT DEVICES (hasta 3 intentos)
+                var detectClicked = false
+                for (attempt in 1..3) {
                     val xml = dumpUiXml()
                     if (xml.isNotEmpty()) {
-                        tapIfPresent(xml, listOf("Una sola app", "A single app", "Single app"))?.let {
-                            onLog("Abriendo selector de modo de pantalla ('$it')...")
-                            Thread.sleep(600)
-                            val xml2 = dumpUiXml()
-                            tapIfPresent(xml2, fullScreenTargets)?.let { fs ->
-                                onLog("Seleccionado '$fs'.")
-                                Thread.sleep(500)
-                            }
+                        // Si el cuadro de transmisión ya apareció solo, saltamos al Paso 2
+                        if (containsAny(xml, singleAppDropdownTargets) ||
+                            containsAny(xml, fullScreenTargets) ||
+                            containsAny(xml, confirmTargets)
+                        ) {
+                            onLog("Diálogo de transmisión detectado directamente.")
+                            detectClicked = true
+                            break
                         }
 
-                        val xmlNow = dumpUiXml()
-                        tapIfPresent(xmlNow, fullScreenTargets)?.let { fs ->
-                            onLog("Seleccionado '$fs'.")
-                            Thread.sleep(500)
-                        }
-
-                        val xmlConfirm = dumpUiXml()
-                        tapIfPresent(xmlConfirm, confirmTargets)?.let { btn ->
-                            onLog("Confirmado '$btn'. Transmitiendo en 16:9 a ciegas.")
-                            return@thread
+                        val hit = tapIfPresent(xml, detectTargets)
+                        if (hit != null) {
+                            onLog("Forzada detección: '$hit' pulsado (intento $attempt).")
+                            detectClicked = true
+                            Thread.sleep(1600)
+                            break
                         }
                     }
                     Thread.sleep(900)
                 }
 
-                onLog("Secuencia automática finalizada.")
+                if (!detectClicked) {
+                    onLog("No apareció 'DETECT DEVICES'; verificando diálogo de pantalla completa...")
+                }
+
+                // Paso 2: Resolver selector "Una app / Pantalla completa" y confirmar
+                for (round in 1..10) {
+                    val xml = dumpUiXml()
+                    if (xml.isNotEmpty()) {
+                        // Si el selector muestra "Una sola app", lo abrimos
+                        tapIfPresent(xml, singleAppDropdownTargets)?.let {
+                            onLog("Cambiando modo desde '$it'...")
+                            Thread.sleep(600)
+                            val xmlMenu = dumpUiXml()
+                            tapIfPresent(xmlMenu, fullScreenTargets)?.let { fs ->
+                                onLog("Seleccionado '$fs'.")
+                                Thread.sleep(500)
+                            }
+                        }
+
+                        // Seleccionamos "Pantalla completa" si está visible en pantalla
+                        val xmlFs = dumpUiXml()
+                        tapIfPresent(xmlFs, fullScreenTargets)?.let { fs ->
+                            onLog("Modo '$fs' seleccionado.")
+                            Thread.sleep(500)
+                        }
+
+                        // Confirmamos la transmisión
+                        val xmlConfirm = dumpUiXml()
+                        tapIfPresent(xmlConfirm, confirmTargets)?.let { btn ->
+                            onLog("Transmisión iniciada ('$btn') en pantalla completa 16:9.")
+                            return@thread
+                        }
+                    }
+                    Thread.sleep(850)
+                }
+
+                onLog("Tiempo agotado esperando el diálogo de transmisión.")
             } catch (e: Exception) {
                 onLog("Error en auto-conexión: ${e.message}")
+            } finally {
+                isRunning = false
             }
         }
     }
@@ -91,10 +135,8 @@ object AutoClickerEngine {
         return if (res.first) res.second else ""
     }
 
-    private fun dumpAndTapAny(targets: List<String>): String? {
-        val xml = dumpUiXml()
-        if (xml.isEmpty()) return null
-        return tapIfPresent(xml, targets)
+    private fun containsAny(xml: String, targets: List<String>): Boolean {
+        return targets.any { xml.contains(it, ignoreCase = true) }
     }
 
     private fun tapIfPresent(xml: String, targets: List<String>): String? {
