@@ -46,6 +46,12 @@ class MainActivity : ComponentActivity() {
         Shizuku.addRequestPermissionResultListener(permissionListener)
         checkShizukuStatus()
 
+        // Inicia el servicio vigilante en segundo plano en cuanto se abre la app
+        val prefs = getSharedPreferences("dl_bridge_prefs", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("auto_trigger_usb", true)) {
+            UsbWatchService.start(this)
+        }
+
         setContent {
             DisplayLinkBridgeApp(
                 shizukuReady = shizukuGrantedState.value,
@@ -129,11 +135,15 @@ fun DisplayLinkBridgeApp(
     val currentProfile = ShizukuEngine.profiles.find { it.id == selectedProfileId }
         ?: ShizukuEngine.profiles.first()
 
-    // Disparo 100% automático si el Hub ya está enchufado y Shizuku está listo
     LaunchedEffect(shizukuReady, autoTriggerUsb, autoClickFs) {
         hubConnected = ShizukuEngine.isDisplayLinkHubConnected(context)
+        if (autoTriggerUsb) {
+            UsbWatchService.start(context)
+        } else {
+            UsbWatchService.stop(context)
+        }
         if (shizukuReady) {
-            appendLog("Shizuku activo. Modo autónomo en espera de hub USB.")
+            appendLog("Servicio vigilante activo (ignora cargador puro, detecta solo VID 0x17E9).")
             if (hubConnected && autoTriggerUsb && !autoDispatched) {
                 autoDispatched = true
                 appendLog("Hub DisplayLink detectado al abrir. Ejecutando secuencia automática...")
@@ -201,7 +211,7 @@ fun DisplayLinkBridgeApp(
                                     fontSize = 17.sp
                                 )
                                 Text(
-                                    "Modo Automático por Shizuku",
+                                    "Vigilante USB Activo 24/7",
                                     color = cyan,
                                     fontSize = 12.sp
                                 )
@@ -240,7 +250,7 @@ fun DisplayLinkBridgeApp(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                if (shizukuReady) "Shizuku Conectado • Animaciones 0.0x"
+                                if (shizukuReady) "Shizuku Conectado • Vigilante Activo"
                                 else "Shizuku Requiere Permiso",
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
@@ -249,7 +259,7 @@ fun DisplayLinkBridgeApp(
                             Text(
                                 if (shizukuReady) {
                                     if (hubConnected) "Hub DisplayLink detectado (en proceso automático)"
-                                    else "Esperando conexión física del hub DisplayLink..."
+                                    else "Ignora cargador normal; espera solo hub DisplayLink"
                                 } else {
                                     "Abre Shizuku e inicia el servicio antes de autorizar"
                                 },
@@ -382,13 +392,14 @@ fun DisplayLinkBridgeApp(
                             prefs.edit().putBoolean("auto_click_fs", it).apply()
                         }
                         SettingSwitchRow(
-                            title = "Auto-activar al conectar Hub DisplayLink",
-                            subtitle = "Detecta VID 0x17E9 y ejecuta todo al enchufar el cable.",
+                            title = "Vigilante automático en segundo plano",
+                            subtitle = "Detecta solo el hub DisplayLink (VID 0x17E9) e ignora carga pura.",
                             checked = autoTriggerUsb,
                             cyan = cyan
                         ) {
                             autoTriggerUsb = it
                             prefs.edit().putBoolean("auto_trigger_usb", it).apply()
+                            if (it) UsbWatchService.start(context) else UsbWatchService.stop(context)
                         }
                         SettingSwitchRow(
                             title = "Bloqueo Horizontal Pre-DisplayLink",
