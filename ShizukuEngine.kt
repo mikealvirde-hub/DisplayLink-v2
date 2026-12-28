@@ -116,7 +116,7 @@ object ShizukuEngine {
         onLog(enforceZeroAnimations())
 
         if (lockHorizontal) {
-            val r = executeShell("settings put system accelerometer_rotation 0 && settings put system user_rotation 1")
+            val r = executeShell("wm fixed-to-user-rotation enabled && settings put system accelerometer_rotation 0 && settings put system user_rotation 1")
             onLog(if (r.first) "Rotación bloqueada en Horizontal fijo (user_rotation=1)" else r.second)
         }
 
@@ -137,8 +137,6 @@ object ShizukuEngine {
         )
 
         if (launchDisplayLink) {
-            // Esta función solo la llama MainActivity (el puente).
-            // Primero abre DisplayLink Presenter y luego dispara AutoClickerEngine.
             val startRes = executeShell("monkey -p com.displaylink.presenter -c android.intent.category.LAUNCHER 1")
             if (startRes.first) {
                 onLog("DisplayLink Presenter abierto por el puente. Iniciando AutoClicker...")
@@ -180,6 +178,7 @@ object ShizukuEngine {
 
     fun restoreTabletDefaults(onLog: (String) -> Unit) {
         val cmd = """
+            wm fixed-to-user-rotation default
             wm size reset
             wm density reset
             settings put system accelerometer_rotation 1

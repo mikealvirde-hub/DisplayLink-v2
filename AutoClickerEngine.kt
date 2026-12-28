@@ -114,6 +114,22 @@ object AutoClickerEngine {
                         val xmlConfirm = dumpUiXml()
                         tapIfPresent(xmlConfirm, confirmTargets)?.let { btn ->
                             onLog("Transmisión iniciada ('$btn') en pantalla completa 16:9.")
+
+                            // 1. Espera breve a que el monitor estabilice la señal
+                            Thread.sleep(1500)
+
+                            // 2. Fuerza rotación fija a nivel de Display para que el Launcher NO gire a vertical
+                            ShizukuEngine.executeShell(
+                                "wm fixed-to-user-rotation enabled && settings put system accelerometer_rotation 0 && settings put system user_rotation 1"
+                            )
+
+                            // 3. Sale de DisplayLink Presenter de forma limpia hacia el inicio
+                            ShizukuEngine.executeShell("input keyevent KEYCODE_HOME")
+
+                            // 4. Pequeño refresco de InputManager para garantizar que el cursor del mouse sea visible
+                            Thread.sleep(400)
+                            ShizukuEngine.executeShell("input keyevent KEYCODE_WAKEUP")
+
                             return@thread
                         }
                     }
