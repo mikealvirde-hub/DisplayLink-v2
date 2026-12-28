@@ -11,6 +11,7 @@ import android.os.Build
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 
 class UsbWatchService : Service() {
@@ -36,6 +37,7 @@ class UsbWatchService : Service() {
 
     private val handler = Handler(Looper.getMainLooper())
     private var wasHubConnected = false
+    private var wakeLock: PowerManager.WakeLock? = null
 
     private val pollRunnable = object : Runnable {
         override fun run() {
@@ -48,6 +50,12 @@ class UsbWatchService : Service() {
         super.onCreate()
         createNotificationChannel()
         startForeground(NOTIFICATION_ID, buildNotification("Vigilando hub DisplayLink (ignorando carga pura)..."))
+
+        val pm = getSystemService(Context.POWER_SERVICE) as PowerManager
+        wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "DisplayLinkPro::UsbWatchLock").apply {
+            acquire(24 * 60 * 60 * 1000L)
+        }
+
         handler.post(pollRunnable)
     }
 
@@ -57,6 +65,10 @@ class UsbWatchService : Service() {
 
     override fun onDestroy() {
         handler.removeCallbacks(pollRunnable)
+        try {
+            wakeLock?.let { if (it.isHeld) it.release() }
+        } catch (_: Exception) {
+        }
         super.onDestroy()
     }
 
@@ -68,8 +80,6 @@ class UsbWatchService : Service() {
         if (!autoTrigger) return
 
         // Verifica EXCLUSIVAMENTE el chip DisplayLink (VID 0x17E9 / 6121).
-        // Si solo está conectado un cargador eléctrico o un cable sin hub DisplayLink,
-        // usbManager.deviceList no contiene VID 6121 y NO hace nada.
         val isHubConnected = ShizukuEngine.isDisplayLinkHubConnected(this)
 
         if (isHubConnected && !wasHubConnected) {

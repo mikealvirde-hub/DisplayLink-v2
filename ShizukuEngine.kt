@@ -137,21 +137,28 @@ object ShizukuEngine {
         )
 
         if (launchDisplayLink) {
-            try {
-                val launchIntent: Intent? =
-                    context.packageManager.getLaunchIntentForPackage("com.displaylink.presenter")
-                if (launchIntent != null) {
-                    launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    context.startActivity(launchIntent)
-                    onLog("Lanzando DisplayLink Presenter...")
-                    if (autoClickFullScreen) {
-                        AutoClickerEngine.runBlindAutoConnectSequence(onLog)
-                    }
-                } else {
-                    onLog("Aviso: DisplayLink Presenter no está instalado en este dispositivo.")
+            // Lanzamiento vía Shizuku shell para saltarse el bloqueo de segundo plano de Android 16
+            val startRes = executeShell("monkey -p com.displaylink.presenter -c android.intent.category.LAUNCHER 1")
+            if (startRes.first) {
+                onLog("DisplayLink Presenter abierto vía Shizuku (Android 16 background bypass).")
+                if (autoClickFullScreen) {
+                    AutoClickerEngine.runBlindAutoConnectSequence(onLog)
                 }
-            } catch (e: Exception) {
-                onLog("Error al abrir DisplayLink: ${e.message}")
+            } else {
+                onLog("Fallback startActivity: ${startRes.second}")
+                try {
+                    val launchIntent: Intent? =
+                        context.packageManager.getLaunchIntentForPackage("com.displaylink.presenter")
+                    if (launchIntent != null) {
+                        launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        context.startActivity(launchIntent)
+                        if (autoClickFullScreen) {
+                            AutoClickerEngine.runBlindAutoConnectSequence(onLog)
+                        }
+                    }
+                } catch (e: Exception) {
+                    onLog("Error al abrir DisplayLink: ${e.message}")
+                }
             }
         }
     }
