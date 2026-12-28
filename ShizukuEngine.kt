@@ -137,10 +137,13 @@ object ShizukuEngine {
         )
 
         if (launchDisplayLink) {
-            // Lanzamiento vía Shizuku shell para saltarse el bloqueo de segundo plano de Android 16
-            val startRes = executeShell("monkey -p com.displaylink.presenter -c android.intent.category.LAUNCHER 1")
+            // 1. Trae al frente nuestra propia app DisplayLink Pro 16:9 primero
+            executeShell("am start -n com.mike.displaylinkbridge/.MainActivity")
+
+            // 2. Abre DisplayLink Presenter vía Shizuku (bypass de fondo Android 16)
+            val startRes = executeShell("am start -n com.displaylink.presenter/com.displaylink.presenter.MainActivity || monkey -p com.displaylink.presenter -c android.intent.category.LAUNCHER 1")
             if (startRes.first) {
-                onLog("DisplayLink Presenter abierto vía Shizuku (Android 16 background bypass).")
+                onLog("DisplayLink Presenter abierto vía Shizuku.")
                 if (autoClickFullScreen) {
                     AutoClickerEngine.runBlindAutoConnectSequence(onLog)
                 }

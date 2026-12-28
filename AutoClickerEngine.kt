@@ -53,14 +53,14 @@ object AutoClickerEngine {
             try {
                 // Pre-autoriza PROJECT_MEDIA en DisplayLink para acelerar el permiso
                 ShizukuEngine.executeShell("appops set com.displaylink.presenter PROJECT_MEDIA allow")
-                onLog("Buscando interfaz de DisplayLink Presenter...")
+                onLog("Esperando a que DisplayLink Presenter termine de cargar (en frío)...")
 
-                // Esperamos hasta que la ventana termine de abrir
-                Thread.sleep(1500)
+                // Espera inicial más amplia para arranque desde segundo plano en Android 16
+                Thread.sleep(3000)
 
-                // Paso 1: Forzar clic en DETECT DEVICES (hasta 3 intentos)
+                // Paso 1: Forzar clic en DETECT DEVICES (hasta 8 intentos)
                 var detectClicked = false
-                for (attempt in 1..3) {
+                for (attempt in 1..8) {
                     val xml = dumpUiXml()
                     if (xml.isNotEmpty()) {
                         // Si el cuadro de transmisión ya apareció solo, saltamos al Paso 2
@@ -77,11 +77,11 @@ object AutoClickerEngine {
                         if (hit != null) {
                             onLog("Forzada detección: '$hit' pulsado (intento $attempt).")
                             detectClicked = true
-                            Thread.sleep(1600)
+                            Thread.sleep(2000)
                             break
                         }
                     }
-                    Thread.sleep(900)
+                    Thread.sleep(1000)
                 }
 
                 if (!detectClicked) {
@@ -89,17 +89,17 @@ object AutoClickerEngine {
                 }
 
                 // Paso 2: Resolver selector "Una app / Pantalla completa" y confirmar
-                for (round in 1..10) {
+                for (round in 1..12) {
                     val xml = dumpUiXml()
                     if (xml.isNotEmpty()) {
                         // Si el selector muestra "Una sola app", lo abrimos
                         tapIfPresent(xml, singleAppDropdownTargets)?.let {
                             onLog("Cambiando modo desde '$it'...")
-                            Thread.sleep(600)
+                            Thread.sleep(700)
                             val xmlMenu = dumpUiXml()
                             tapIfPresent(xmlMenu, fullScreenTargets)?.let { fs ->
                                 onLog("Seleccionado '$fs'.")
-                                Thread.sleep(500)
+                                Thread.sleep(600)
                             }
                         }
 
@@ -107,7 +107,7 @@ object AutoClickerEngine {
                         val xmlFs = dumpUiXml()
                         tapIfPresent(xmlFs, fullScreenTargets)?.let { fs ->
                             onLog("Modo '$fs' seleccionado.")
-                            Thread.sleep(500)
+                            Thread.sleep(600)
                         }
 
                         // Confirmamos la transmisión
@@ -117,7 +117,7 @@ object AutoClickerEngine {
                             return@thread
                         }
                     }
-                    Thread.sleep(850)
+                    Thread.sleep(900)
                 }
 
                 onLog("Tiempo agotado esperando el diálogo de transmisión.")
@@ -130,7 +130,7 @@ object AutoClickerEngine {
     }
 
     private fun dumpUiXml(): String {
-        val cmd = "uiautomator dump /data/local/tmp/dl_ui.xml >/dev/null 2>&1 && cat /data/local/tmp/dl_ui.xml"
+        val cmd = "rm -f /data/local/tmp/dl_ui.xml && uiautomator dump /data/local/tmp/dl_ui.xml >/dev/null 2>&1 && cat /data/local/tmp/dl_ui.xml"
         val res = ShizukuEngine.executeShell(cmd)
         return if (res.first) res.second else ""
     }
