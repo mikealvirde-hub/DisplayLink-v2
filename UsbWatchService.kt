@@ -42,7 +42,7 @@ class UsbWatchService : Service() {
     private val pollRunnable = object : Runnable {
         override fun run() {
             checkUsbState()
-            handler.postDelayed(this, 1500L)
+            handler.postDelayed(this, 600L)
         }
     }
 
@@ -79,26 +79,25 @@ class UsbWatchService : Service() {
         val autoTrigger = prefs.getBoolean("auto_trigger_usb", true)
         if (!autoTrigger) return
 
-        // Detecta EXCLUSIVAMENTE el chip DisplayLink (VID 0x17E9 / 6121).
-        // Un cargador eléctrico puro NO aparece aquí y se ignora por completo.
         val isHubConnected = ShizukuEngine.isDisplayLinkHubConnected(this)
 
         if (isHubConnected && !wasHubConnected) {
             wasHubConnected = true
-            updateNotification("Hub DisplayLink detectado. Abriendo DisplayLink Pro 16:9...")
-            // El vigilante NUNCA abre la app oficial DisplayLink directamente.
-            // Únicamente abre NUESTRA app (el puente) vía Shizuku, y ella hace toda la automatización.
-            if (ShizukuEngine.isShizukuReady()) {
-                ShizukuEngine.executeShell(
-                    "am start -n com.mike.displaylinkbridge/.MainActivity --ez auto_from_watch true"
-                )
-            } else {
-                val openSelf = Intent(this, MainActivity::class.java).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                    putExtra("auto_from_watch", true)
+            updateNotification("Hub DisplayLink detectado. Abriendo puente rápido...")
+            // Pausa mínima de 400 ms para que el chip DisplayLink dentro del hub 3.0 termine de enumerarse
+            handler.postDelayed({
+                if (ShizukuEngine.isShizukuReady()) {
+                    ShizukuEngine.executeShell(
+                        "am start -n com.mike.displaylinkbridge/.MainActivity --ez auto_from_watch true"
+                    )
+                } else {
+                    val openSelf = Intent(this, MainActivity::class.java).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        putExtra("auto_from_watch", true)
+                    }
+                    startActivity(openSelf)
                 }
-                startActivity(openSelf)
-            }
+            }, 400L)
         } else if (!isHubConnected && wasHubConnected) {
             wasHubConnected = false
             updateNotification("Vigilando hub DisplayLink (ignorando carga pura)...")

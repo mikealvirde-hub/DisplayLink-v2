@@ -94,11 +94,7 @@ object ShizukuEngine {
     }
 
     fun enforceZeroAnimations(): String {
-        val cmd = """
-            settings put global window_animation_scale 0
-            settings put global transition_animation_scale 0
-            settings put global animator_duration_scale 0
-        """.trimIndent()
+        val cmd = "settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0"
         val res = executeShell(cmd)
         return if (res.first) "Animaciones fijadas permanentemente en 0.0x" else res.second
     }
@@ -113,62 +109,59 @@ object ShizukuEngine {
         autoClickFullScreen: Boolean = true,
         onLog: (String) -> Unit
     ) {
-        onLog(enforceZeroAnimations())
-
+        // Ejecuta TODA la configuración del sistema en un único proceso shell atómico (ultra rápido)
+        val cmds = mutableListOf(
+            "settings put global window_animation_scale 0",
+            "settings put global transition_animation_scale 0",
+            "settings put global animator_duration_scale 0",
+            "appops set com.displaylink.presenter PROJECT_MEDIA allow"
+        )
         if (lockHorizontal) {
-            val r = executeShell("wm fixed-to-user-rotation enabled && settings put system accelerometer_rotation 0 && settings put system user_rotation 1")
-            onLog(if (r.first) "Rotación bloqueada en Horizontal fijo (user_rotation=1)" else r.second)
+            cmds.add("wm fixed-to-user-rotation enabled")
+            cmds.add("settings put system accelerometer_rotation 0")
+            cmds.add("settings put system user_rotation 1")
         }
-
         if (keepUsbAwake) {
-            val r = executeShell("svc power stayon usb")
-            onLog(if (r.first) "Puerto USB anclado activo con carga PD" else r.second)
+            cmds.add("svc power stayon usb")
         }
-
         if (hideVirtualKeyboard) {
-            val r = executeShell("settings put secure show_ime_with_hard_keyboard 0")
-            onLog(if (r.first) "Teclado virtual ocultado para uso con teclado físico" else r.second)
+            cmds.add("settings put secure show_ime_with_hard_keyboard 0")
+        }
+        cmds.add("wm size ${profile.size}")
+        cmds.add("wm density ${profile.density}")
+
+        if (launchDisplayLink) {
+            cmds.add("am start -n com.displaylink.presenter/com.displaylink.presenter.MainActivity >/dev/null 2>&1 || monkey -p com.displaylink.presenter -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1")
         }
 
-        val dispRes = executeShell("wm size ${profile.size} && wm density ${profile.density}")
+        val batchRes = executeShell(cmds.joinToString("; "))
         onLog(
-            if (dispRes.first) "Salida ajustada a ${profile.title} (${profile.size} @ ${profile.density} DPI)"
-            else dispRes.second
+            if (batchRes.first) "Perfil ${profile.title} (${profile.size}) aplicado y DisplayLink abierto al instante."
+            else "Configuración aplicada con aviso: ${batchRes.second}"
         )
 
         if (launchDisplayLink) {
-            val startRes = executeShell("monkey -p com.displaylink.presenter -c android.intent.category.LAUNCHER 1")
-            if (startRes.first) {
-                onLog("DisplayLink Presenter abierto por el puente. Iniciando AutoClicker...")
-                if (autoClickFullScreen) {
-                    AutoClickerEngine.runBlindAutoConnectSequence(onLog)
-                }
-            } else {
+            if (!batchRes.first) {
                 try {
                     val launchIntent: Intent? =
                         context.packageManager.getLaunchIntentForPackage("com.displaylink.presenter")
                     if (launchIntent != null) {
                         launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                         context.startActivity(launchIntent)
-                        onLog("DisplayLink Presenter abierto (fallback). Iniciando AutoClicker...")
-                        if (autoClickFullScreen) {
-                            AutoClickerEngine.runBlindAutoConnectSequence(onLog)
-                        }
                     }
                 } catch (e: Exception) {
                     onLog("Error al abrir DisplayLink: ${e.message}")
                 }
+            }
+            if (autoClickFullScreen) {
+                AutoClickerEngine.runBlindAutoConnectSequence(onLog)
             }
         }
     }
 
     fun rescueCursor(currentDensity: Int, onLog: (String) -> Unit) {
         val tempDensity = currentDensity + 1
-        val cmd = """
-            input keyevent KEYCODE_WAKEUP
-            wm density $tempDensity
-            wm density $currentDensity
-        """.trimIndent()
+        val cmd = "input keyevent KEYCODE_WAKEUP; wm density $tempDensity; wm density $currentDensity"
         val r = executeShell(cmd)
         onLog(
             if (r.first) "InputManager refrescado ($currentDensity DPI): puntero USB reactivado."
@@ -177,16 +170,7 @@ object ShizukuEngine {
     }
 
     fun restoreTabletDefaults(onLog: (String) -> Unit) {
-        val cmd = """
-            wm fixed-to-user-rotation default
-            wm size reset
-            wm density reset
-            settings put system accelerometer_rotation 1
-            settings put secure show_ime_with_hard_keyboard 1
-            settings put global window_animation_scale 0
-            settings put global transition_animation_scale 0
-            settings put global animator_duration_scale 0
-        """.trimIndent()
+        val cmd = "wm fixed-to-user-rotation default; wm size reset; wm density reset; settings put system accelerometer_rotation 1; settings put secure show_ime_with_hard_keyboard 1; settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0"
         val r = executeShell(cmd)
         onLog(
             if (r.first) "Tablet restaurada a 16:10 nativo. Animaciones intactas en 0.0x."

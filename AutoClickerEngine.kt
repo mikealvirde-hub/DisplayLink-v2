@@ -44,99 +44,82 @@ object AutoClickerEngine {
 
     fun runBlindAutoConnectSequence(onLog: (String) -> Unit) {
         if (isRunning) {
-            onLog("Auto-conexión ya en ejecución, esperando...")
+            onLog("Auto-conexión ya en curso...")
             return
         }
         isRunning = true
 
         thread(start = true, name = "DLAutoConnect") {
             try {
-                // Pre-autoriza PROJECT_MEDIA en DisplayLink para acelerar el permiso
-                ShizukuEngine.executeShell("appops set com.displaylink.presenter PROJECT_MEDIA allow")
-                onLog("Esperando a que DisplayLink Presenter termine de cargar (en frío)...")
+                onLog("Iniciando detección rápida en DisplayLink Presenter...")
+                // Espera corta para que la actividad entre en primer plano
+                Thread.sleep(750)
 
-                // Espera inicial más amplia para arranque desde segundo plano en Android 16
-                Thread.sleep(3000)
+                var detectTriggered = false
 
-                // Paso 1: Forzar clic en DETECT DEVICES (hasta 8 intentos)
-                var detectClicked = false
-                for (attempt in 1..8) {
+                // Bucle unificado: 1 solo uiautomator dump por ciclo (ahorra ~20 segundos)
+                for (round in 1..10) {
                     val xml = dumpUiXml()
+
                     if (xml.isNotEmpty()) {
-                        // Si el cuadro de transmisión ya apareció solo, saltamos al Paso 2
-                        if (containsAny(xml, singleAppDropdownTargets) ||
-                            containsAny(xml, fullScreenTargets) ||
-                            containsAny(xml, confirmTargets)
-                        ) {
-                            onLog("Diálogo de transmisión detectado directamente.")
-                            detectClicked = true
-                            break
-                        }
-
-                        val hit = tapIfPresent(xml, detectTargets)
-                        if (hit != null) {
-                            onLog("Forzada detección: '$hit' pulsado (intento $attempt).")
-                            detectClicked = true
-                            Thread.sleep(2000)
-                            break
-                        }
-                    }
-                    Thread.sleep(1000)
-                }
-
-                if (!detectClicked) {
-                    onLog("No apareció 'DETECT DEVICES'; verificando diálogo de pantalla completa...")
-                }
-
-                // Paso 2: Resolver selector "Una app / Pantalla completa" y confirmar
-                for (round in 1..12) {
-                    val xml = dumpUiXml()
-                    if (xml.isNotEmpty()) {
-                        // Si el selector muestra "Una sola app", lo abrimos
-                        tapIfPresent(xml, singleAppDropdownTargets)?.let {
-                            onLog("Cambiando modo desde '$it'...")
-                            Thread.sleep(700)
-                            val xmlMenu = dumpUiXml()
-                            tapIfPresent(xmlMenu, fullScreenTargets)?.let { fs ->
-                                onLog("Seleccionado '$fs'.")
-                                Thread.sleep(600)
+                        // A. ¿Ya apareció el selector desplegable "Una sola app"?
+                        if (tapIfPresent(xml, singleAppDropdownTargets) != null) {
+                            onLog("Desplegando selector de pantalla...")
+                            Thread.sleep(350)
+                            val menuXml = dumpUiXml()
+                            if (menuXml.isNotEmpty()) {
+                                tapIfPresent(menuXml, fullScreenTargets)
+                                Thread.sleep(300)
                             }
+                            continue
                         }
 
-                        // Seleccionamos "Pantalla completa" si está visible en pantalla
-                        val xmlFs = dumpUiXml()
-                        tapIfPresent(xmlFs, fullScreenTargets)?.let { fs ->
-                            onLog("Modo '$fs' seleccionado.")
-                            Thread.sleep(600)
+                        // B. ¿Ya está visible "Pantalla completa"?
+                        if (tapIfPresent(xml, fullScreenTargets) != null) {
+                            onLog("Modo 'Pantalla completa' seleccionado.")
+                            Thread.sleep(300)
+                            val confirmXml = dumpUiXml()
+                            if (confirmXml.isNotEmpty()) {
+                                tapIfPresent(confirmXml, confirmTargets)?.let { btn ->
+                                    finishAndGoHome(btn, onLog)
+                                    return@thread
+                                }
+                            }
+                            continue
                         }
 
-                        // Confirmamos la transmisión
-                        val xmlConfirm = dumpUiXml()
-                        tapIfPresent(xmlConfirm, confirmTargets)?.let { btn ->
-                            onLog("Transmisión iniciada ('$btn') en pantalla completa 16:9.")
-
-                            // 1. Espera breve a que el monitor estabilice la señal
-                            Thread.sleep(1500)
-
-                            // 2. Fuerza rotación fija a nivel de Display para que el Launcher NO gire a vertical
-                            ShizukuEngine.executeShell(
-                                "wm fixed-to-user-rotation enabled && settings put system accelerometer_rotation 0 && settings put system user_rotation 1"
-                            )
-
-                            // 3. Sale de DisplayLink Presenter de forma limpia hacia el inicio
-                            ShizukuEngine.executeShell("input keyevent KEYCODE_HOME")
-
-                            // 4. Pequeño refresco de InputManager para garantizar que el cursor del mouse sea visible
-                            Thread.sleep(400)
-                            ShizukuEngine.executeShell("input keyevent KEYCODE_WAKEUP")
-
+                        // C. ¿Ya está visible el botón de confirmar ("Iniciar ahora" / "Compartir pantalla")?
+                        tapIfPresent(xml, confirmTargets)?.let { btn ->
+                            finishAndGoHome(btn, onLog)
                             return@thread
                         }
+
+                        // D. Si sigue en la pantalla principal de DisplayLink, pulsa DETECT DEVICES
+                        if (!detectTriggered) {
+                            val hit = tapIfPresent(xml, detectTargets)
+                            if (hit != null) {
+                                detectTriggered = true
+                                onLog("Botón '$hit' pulsado al instante.")
+                                Thread.sleep(800)
+                                continue
+                            }
+                        }
                     }
-                    Thread.sleep(900)
+
+                    // Respaldo rápido en ronda 2 si uiautomator tarda: toque directo en esquina superior derecha
+                    // (posición fija de DETECT DEVICES en 1920x1080 / 1600x900 / 1280x720)
+                    if (round == 2 && !detectTriggered) {
+                        detectTriggered = true
+                        onLog("Forzando toque rápido en DETECT DEVICES...")
+                        ShizukuEngine.executeShell("input tap 1680 95 || input tap 1400 80")
+                        Thread.sleep(800)
+                        continue
+                    }
+
+                    Thread.sleep(450)
                 }
 
-                onLog("Tiempo agotado esperando el diálogo de transmisión.")
+                onLog("Secuencia finalizada.")
             } catch (e: Exception) {
                 onLog("Error en auto-conexión: ${e.message}")
             } finally {
@@ -145,14 +128,18 @@ object AutoClickerEngine {
         }
     }
 
-    private fun dumpUiXml(): String {
-        val cmd = "rm -f /data/local/tmp/dl_ui.xml && uiautomator dump /data/local/tmp/dl_ui.xml >/dev/null 2>&1 && cat /data/local/tmp/dl_ui.xml"
-        val res = ShizukuEngine.executeShell(cmd)
-        return if (res.first) res.second else ""
+    private fun finishAndGoHome(btnName: String, onLog: (String) -> Unit) {
+        onLog("Transmisión iniciada ('$btnName') en 16:9.")
+        Thread.sleep(900)
+        ShizukuEngine.executeShell(
+            "wm fixed-to-user-rotation enabled && settings put system accelerometer_rotation 0 && settings put system user_rotation 1 && input keyevent KEYCODE_HOME && input keyevent KEYCODE_WAKEUP"
+        )
     }
 
-    private fun containsAny(xml: String, targets: List<String>): Boolean {
-        return targets.any { xml.contains(it, ignoreCase = true) }
+    private fun dumpUiXml(): String {
+        val cmd = "uiautomator dump /data/local/tmp/dl_ui.xml >/dev/null 2>&1 && cat /data/local/tmp/dl_ui.xml"
+        val res = ShizukuEngine.executeShell(cmd)
+        return if (res.first) res.second else ""
     }
 
     private fun tapIfPresent(xml: String, targets: List<String>): String? {
